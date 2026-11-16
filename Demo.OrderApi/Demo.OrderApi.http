@@ -1,0 +1,163 @@
+@host = http://localhost:5058
+@payment = http://localhost:5073
+
+# HOW TO USE: run the requests of ONE scenario from top to bottom, one click each.
+# After every order, look at the Order API console: it prints "Reason: ..." (PaymentError, Timeout, CircuitOpen, BulkheadFull).
+# The circuit breaker remembers failures: between scenarios wait 15 seconds (or restart Order API).
+# Always finish with scenario 0 (chaos=ok).
+
+#####################################################################
+# Scenario 0: reset / normal
+#####################################################################
+
+### 0a. Payment works normally
+POST {{payment}}/chaos?mode=ok
+
+### 0b. Place an order. EXPECT: 200 in a few ms
+POST {{host}}/orders
+Content-Type: application/json
+
+{
+  "item": "Laptop",
+  "amount": 500
+}
+
+#####################################################################
+# Scenario 1: TIMEOUT (Payment answers after 10 s, we wait 2 s per attempt)
+# Restart Order API first so the retry does not hide it too long: it will take about 6.4 s (3 attempts).
+#####################################################################
+
+### 1a. Payment becomes slow
+POST {{payment}}/chaos?mode=slow
+
+### 1b. Place an order. EXPECT: 502 after about 6.4 s, console: Reason: Timeout
+POST {{host}}/orders
+Content-Type: application/json
+
+{
+  "item": "Laptop",
+  "amount": 500
+}
+
+#####################################################################
+# Scenario 2: RETRY (Payment fails once, works the next time)
+#####################################################################
+
+### 2a. Payment becomes flaky (1st call 503, 2nd call ok, ...)
+POST {{payment}}/chaos?mode=flaky
+
+### 2b. Place an order. EXPECT: 200 (the retry hid the glitch). Payment console shows 2 calls for this one order
+POST {{host}}/orders
+Content-Type: application/json
+
+{
+  "item": "Laptop",
+  "amount": 500
+}
+
+### 2c. How many payments were saved? EXPECT: only the successful attempt was saved
+GET {{payment}}/payments
+
+#####################################################################
+# Scenario 3: CIRCUIT BREAKER (Payment is down)
+# Restart Order API first. Click 3b three times, one click each.
+#####################################################################
+
+### 3a. Payment is down (always 503)
+POST {{payment}}/chaos?mode=503
+
+### 3b. Place an order. Click it 3 times.
+#   1st: 502 about 0.4 to 0.8 s, Reason: PaymentError  (3 attempts, all got 503)
+#   2nd: 502 about 0.3 s,        Reason: CircuitOpen   (breaker opened after the 5th failure)
+#   3rd: 502 about 0 ms,         Reason: CircuitOpen   (instant, Payment is not called)
+POST {{host}}/orders
+Content-Type: application/json
+
+{
+  "item": "Laptop",
+  "amount": 500
+}
+
+### 3c. Payment is fixed, but the breaker is still open for 15 s
+POST {{payment}}/chaos?mode=ok
+
+### 3d. Place an order right away. EXPECT: 502, Reason: CircuitOpen (the now-fixed Payment is skipped too).
+###     Wait 15+ seconds and place it again. EXPECT: 200 (test call succeeded, circuit closed)
+POST {{host}}/orders
+Content-Type: application/json
+
+{
+  "item": "Laptop",
+  "amount": 500
+}
+
+#####################################################################
+# Scenario 4: BULKHEAD (only 3 orders may wait on Payment at once)
+# A .http file sends one request per click, so click fast: the first 3 orders wait about 6 s on the slow Payment.
+# Restart Order API first (so the circuit breaker is closed).
+#####################################################################
+
+### 4a. Payment becomes slow
+POST {{payment}}/chaos?mode=slow
+
+### 4b. Click this 5 times within 3 seconds (do not wait for the answers).
+#   EXPECT: the 4th and 5th answer at once: 502, Reason: BulkheadFull (Payment is not called)
+#           the first 3 answer after about 6 s with Timeout (or CircuitOpen on the last attempt)
+# Tip: in VS Code (REST Client) you can click while earlier requests are still waiting.
+#      If your tool blocks until the answer arrives, use the PowerShell script in the notes (note 39) instead.
+POST {{host}}/orders
+Content-Type: application/json
+
+{
+  "item": "Laptop",
+  "amount": 500
+}
+
+#####################################################################
+# Extra: look at the payments Payment took (duplicates show up here)
+#####################################################################
+
+### See every payment the Payment API took
+GET {{payment}}/payments
+
+### Chaos: current mode
+GET {{payment}}/chaos
+
+### Chaos: drop (payment saved, connection cut). With retry on, this creates DUPLICATE payments: the reason for the idempotency key (step 6)
+POST {{payment}}/chaos?mode=drop
+
+#####################################################################
+# Scenario 5: POLLY FALLBACK on a NON-critical call (recommendations)
+# The Recommendation service uses the same chaos switch. Order API never shows an error for it.
+#####################################################################
+
+### 5a. Recommendation service works. EXPECT: 200 ["Mouse","Keyboard","Monitor"]
+POST {{payment}}/chaos?mode=ok
+
+### 5b. Get recommendations
+GET {{host}}/recommendations
+
+### 5c. Recommendation service fails (503). Try 429, drop too.
+POST {{payment}}/chaos?mode=503
+
+### 5d. Get recommendations. EXPECT: still 200, but the DEFAULT list ["Popular: USB-C cable", ...]
+###     Order API console: "Recommendations fallback used. Reason: HTTP 503"
+GET {{host}}/recommendations
+
+### 5e. Recommendation service is slow. EXPECT: 200 with the default list after about 1 s (1 s timeout, then fallback)
+POST {{payment}}/chaos?mode=slow
+
+### 5f. Get recommendations
+GET {{host}}/recommendations
+
+### 5g. Compare: with chaos=503 the CRITICAL payment gets an honest error (not a fake success)
+POST {{payment}}/chaos?mode=503
+
+### 5h. Place an order. EXPECT: 502 PaymentError (no fallback on purpose)
+POST {{host}}/orders
+Content-Type: application/json
+
+{
+  "item": "Laptop",
+  "amount": 500
+}

@@ -1,0 +1,33 @@
+@host = http://localhost:5073
+
+### Take a payment
+POST {{host}}/payments
+Content-Type: application/json
+{
+  "orderId": "11111111-1111-1111-1111-111111111111",
+  "amount": 500
+}
+
+### List all payments taken (duplicates show up here)
+GET {{host}}/payments
+
+### Chaos: current mode
+GET {{host}}/chaos
+
+### Chaos: works normally
+POST {{host}}/chaos?mode=ok
+
+### Chaos: slow (waits 10 seconds, then works)
+POST {{host}}/chaos?mode=slow
+
+### Chaos: flaky (1st call fails with 503, 2nd works, 3rd fails, 4th works ...)
+POST {{host}}/chaos?mode=flaky
+
+### Chaos: 503 Service Unavailable
+POST {{host}}/chaos?mode=503
+
+### Chaos: 429 Too Many Requests (with Retry-After)
+POST {{host}}/chaos?mode=429
+
+### Chaos: payment is saved, but the connection is cut (caller gets no answer)
+POST {{host}}/chaos?mode=drop
