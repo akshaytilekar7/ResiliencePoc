@@ -1,0 +1,14 @@
+/.vs
+/AuthPoc/1-Browser-To-Api/web-app/.vs
+/AuthPoc/3-Api-To-Api/Demo.Worker/appsettings.Development.json
+/ResiliencePoc/Demo.OrderApi/.vs
+/ResiliencePoc/Demo.OrderApi/Demo.PaymentApi/obj
+/ResiliencePoc/Demo.OrderApi/Demo.Tests/obj
+/ResiliencePoc/Demo.OrderApi/Demo.Tests/obj
+/ResiliencePoc/Demo.OrderApi/Demo.OrderApi/obj
+/ResiliencePoc/Demo.OrderApi/Demo.OrderApi/obj/Debug
+/ResiliencePoc/Demo.OrderApi/Demo.PaymentApi/bin
+/ResiliencePoc/Demo.OrderApi/Demo.OrderApi/bin
+/ResiliencePoc/Demo.OrderApi/Demo.OrderApi/bin
+/ResiliencePoc/Demo.OrderApi/Demo.Tests/bin/Debug
+/ResiliencePoc/Demo.OrderApi/Demo.Tests/bin
